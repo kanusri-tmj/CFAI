@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Tic-Tac-Toe AI Agent - Project 19</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: Arial, sans-serif; background: #f5f5f5; padding: 20px; color: #222; }
+  h1 { font-size: 20px; margin-bottom: 4px; }
+  .subtitle { font-size: 13px; color: #666; margin-bottom: 16px; }
+  .container { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; }
+
+  /* Board */
+  #board { display: grid; grid-template-columns: repeat(3, 100px); gap: 6px; }
+  .cell {
+    width: 100px; height: 100px; border: 1.5px solid #ccc; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 38px; font-weight: bold; cursor: pointer;
+    background: #fff; transition: background 0.1s;
+  }
+  .cell:hover { background: #f0f8ff; }
+  .cell.x { color: #185FA5; }
+  .cell.o { color: #A32D2D; }
+  .cell.win { background: #d4edda; }
+
+  /* Controls */
+  .controls { flex: 1; min-width: 220px; }
+  button { padding: 8px 16px; font-size: 13px; border: 1px solid #ccc; border-radius: 6px; cursor: pointer; background: #fff; margin: 0 6px 8px 0; }
+  button:hover { background: #eee; }
+
+  /* Status */
+  #status { font-size: 15px; font-weight: 500; margin: 10px 0; padding: 10px; background: #e8f0fe; color: #1a1a1a; border: 1px solid #c5d3f0; border-radius: 6px; min-height: 42px; }
+
+  /* Scoreboard */
+  .scoreboard { display: flex; gap: 12px; margin: 10px 0; }
+  .score-card { flex: 1; text-align: center; padding: 10px; background: #fff; border: 1px solid #ddd; border-radius: 8px; }
+  .score-card .label { font-size: 12px; color: #777; margin-bottom: 4px; }
+  .score-card .val { font-size: 24px; font-weight: bold; }
+  .score-card.x-card .val { color: #185FA5; }
+  .score-card.d-card .val { color: #888; }
+  .score-card.o-card .val { color: #A32D2D; }
+
+  /* AI trace */
+  .trace { font-size: 12px; color: #444; padding: 10px; background: #f0f0f0; border-radius: 6px; min-height: 120px; line-height: 1.7; margin-top: 8px; white-space: pre-wrap; }
+
+  /* Minimax explanation */
+  .explainer { margin-top: 12px; padding: 10px; background: #fff8e8; border-radius: 6px; font-size: 12px; line-height: 1.7; color: #333; }
+  .explainer strong { display: block; margin-bottom: 4px; font-size: 13px; }
+</style>
+</head>
+<body>
+
+<h1>Intelligent Tic-Tac-Toe Gaming Agent</h1>
+<p class="subtitle">Project 19 — Computational Foundations for AI | Minimax + Alpha-Beta Pruning</p>
+
+<div class="container">
+  <!-- Board -->
+  <div>
+    <div id="board"></div>
+    <div style="margin-top: 12px;">
+      <button onclick="resetGame()">New Game</button>
+      <button onclick="aiGoesFirst()">AI goes first</button>
+    </div>
+  </div>
+
+  <!-- Info panel -->
+  <div class="controls">
+    <div id="status">Your turn! You are X. Click a cell.</div>
+
+    <div class="scoreboard">
+      <div class="score-card x-card">
+        <div class="label">You (X)</div>
+        <div class="val" id="scoreX">0</div>
+      </div>
+      <div class="score-card d-card">
+        <div class="label">Draw</div>
+        <div class="val" id="scoreD">0</div>
+      </div>
+      <div class="score-card o-card">
+        <div class="label">AI (O)</div>
+        <div class="val" id="scoreO">0</div>
+      </div>
+    </div>
+
+    <div style="font-size:13px;font-weight:500;margin-bottom:4px">AI reasoning trace</div>
+    <div class="trace" id="trace">Make a move to see Minimax in action.</div>
+
+    <div class="explainer">
+      <strong>How Minimax works</strong>
+      The AI looks ahead at ALL possible game states.<br>
+      Score: +10 = AI wins, -10 = You win, 0 = Draw.<br>
+      AI (maximiser) picks the move with the highest score.<br>
+      You (minimiser) are assumed to play optimally too.<br>
+      Alpha-Beta Pruning skips branches that can't improve the result.
+    </div>
+  </div>
+</div>
+
+<script>
+// ─── STATE ────────────────────────────────────────────────
+let board     = Array(9).fill('');  // 9 cells, '' / 'X' / 'O'
+let gameOver  = false;
+let humanTurn = true;               // true = X's turn (human)
+let scoreX = 0, scoreO = 0, scoreD = 0;
+
+// ─── WIN LINES ────────────────────────────────────────────
+const WIN_LINES = [
+  [0,1,2], [3,4,5], [6,7,8],   // rows
+  [0,3,6], [1,4,7], [2,5,8],   // cols
+  [0,4,8], [2,4,6]             // diagonals
+];
+
+function checkWinner(b) {
+  for (const [a, c, d] of WIN_LINES) {
+    if (b[a] && b[a] === b[c] && b[a] === b[d]) return b[a]; // 'X' or 'O'
+  }
+  if (b.every(cell => cell !== '')) return 'draw';
+  return null;
+}
+
+// ─── MINIMAX WITH ALPHA-BETA PRUNING ──────────────────────
+// isMaximising = true when it's AI's turn (O)
+// alpha = best score the maximiser can guarantee so far
+// beta  = best score the minimiser can guarantee so far
+function minimax(b, depth, isMaximising, alpha, beta) {
+  const winner = checkWinner(b);
+  if (winner === 'O') return 10 - depth;   // AI wins (sooner = better)
+  if (winner === 'X') return depth - 10;   // Human wins
+  if (winner === 'draw') return 0;
+
+  if (isMaximising) {
+    // AI's turn — wants the highest score
+    let bestScore = -Infinity;
+    for (let i = 0; i < 9; i++) {
+      if (b[i] !== '') continue;
+      b[i] = 'O';
+      const score = minimax(b, depth + 1, false, alpha, beta);
+      b[i] = '';
+      bestScore = Math.max(bestScore, score);
+      alpha     = Math.max(alpha, bestScore);
+      if (beta <= alpha) break; // Alpha-Beta pruning: cut off
+    }
+    return bestScore;
+  } else {
+    // Human's turn — wants the lowest score
+    let bestScore = Infinity;
+    for (let i = 0; i < 9; i++) {
+      if (b[i] !== '') continue;
+      b[i] = 'X';
+      const score = minimax(b, depth + 1, true, alpha, beta);
+      b[i] = '';
+      bestScore = Math.min(bestScore, score);
+      beta      = Math.min(beta, bestScore);
+      if (beta <= alpha) break; // Alpha-Beta pruning: cut off
+    }
+    return bestScore;
+  }
+}
+
+// ─── AI MOVE ──────────────────────────────────────────────
+function findBestMove() {
+  let bestScore = -Infinity;
+  let bestMove  = -1;
+  const moveScores = [];
+
+  for (let i = 0; i < 9; i++) {
+    if (board[i] !== '') continue;
+    board[i] = 'O';
+    const score = minimax(board, 0, false, -Infinity, Infinity);
+    board[i] = '';
+    moveScores.push({ cell: i + 1, score });
+    if (score > bestScore) {
+      bestScore = score;
+      bestMove  = i;
+    }
+  }
+  return { bestMove, bestScore, moveScores };
+}
+
+// ─── HUMAN MOVE ───────────────────────────────────────────
+function humanMove(index) {
+  if (gameOver || !humanTurn || board[index] !== '') return;
+
+  board[index] = 'X';
+  humanTurn = false;
+  renderBoard();
+
+  const winner = checkWinner(board);
+  if (winner) { handleEnd(winner, []); return; }
+
+  document.getElementById('status').textContent = 'AI is thinking...';
+  setTimeout(doAiMove, 350);
+}
+
+// ─── AI PLAYS ─────────────────────────────────────────────
+function doAiMove() {
+  if (gameOver) return;
+
+  const { bestMove, bestScore, moveScores } = findBestMove();
+
+  if (bestMove === -1) return;
+
+  board[bestMove] = 'O';
+  humanTurn = true;
+  renderBoard();
+
+  // Build reasoning trace
+  const sortedMoves = [...moveScores].sort((a,b) => b.score - a.score);
+  const interpretation =
+    bestScore > 0  ? 'AI sees a winning path!' :
+    bestScore === 0 ? 'Best move leads to a draw (AI forced draw).' :
+    'AI is defending — you have an advantage!';
+
+  let traceText = 'AI played cell ' + (bestMove + 1) + '. Minimax score: ' + bestScore + '.\n' +
+    interpretation + '\n\n' +
+    'All moves evaluated:\n' +
+    sortedMoves.map(m => '  Cell ' + m.cell + ': score = ' + m.score +
+      (m.cell === bestMove + 1 ? ' ← chosen' : '')).join('\n');
+
+  document.getElementById('trace').textContent = traceText;
+
+  const winner = checkWinner(board);
+  if (winner) { handleEnd(winner, []); return; }
+
+  document.getElementById('status').textContent = 'Your turn! You are X.';
+}
+
+// ─── HANDLE GAME END ──────────────────────────────────────
+function handleEnd(winner, winLine) {
+  gameOver = true;
+  if (winner === 'X') {
+    document.getElementById('status').textContent = 'You win! (Rare — Minimax usually prevents this.)';
+    scoreX++;
+  } else if (winner === 'O') {
+    document.getElementById('status').textContent = 'AI wins! Minimax played a perfect game.';
+    scoreO++;
+  } else {
+    document.getElementById('status').textContent = 'Draw! Both sides played optimally.';
+    scoreD++;
+  }
+  document.getElementById('scoreX').textContent = scoreX;
+  document.getElementById('scoreO').textContent = scoreO;
+  document.getElementById('scoreD').textContent = scoreD;
+
+  highlightWin();
+}
+
+// ─── HIGHLIGHT WINNING CELLS ──────────────────────────────
+function highlightWin() {
+  const winner = checkWinner(board);
+  if (!winner || winner === 'draw') return;
+  for (const line of WIN_LINES) {
+    const [a, b, c] = line;
+    if (board[a] && board[a] === board[b] && board[a] === board[c]) {
+      [a, b, c].forEach(i => {
+        document.querySelectorAll('.cell')[i].classList.add('win');
+      });
+    }
+  }
+}
+
+// ─── RENDER BOARD ─────────────────────────────────────────
+function renderBoard() {
+  const boardEl = document.getElementById('board');
+  boardEl.innerHTML = '';
+  board.forEach((val, i) => {
+    const cell = document.createElement('div');
+    cell.className = 'cell' + (val ? ' ' + val.toLowerCase() : '');
+    cell.textContent = val;
+    cell.onclick = () => humanMove(i);
+    boardEl.appendChild(cell);
+  });
+}
+
+// ─── RESET ────────────────────────────────────────────────
+function resetGame() {
+  board     = Array(9).fill('');
+  gameOver  = false;
+  humanTurn = true;
+  renderBoard();
+  document.getElementById('status').textContent = 'Your turn! You are X. Click a cell.';
+  document.getElementById('trace').textContent  = 'Make a move to see Minimax in action.';
+}
+
+// ─── AI GOES FIRST ────────────────────────────────────────
+function aiGoesFirst() {
+  board     = Array(9).fill('');
+  gameOver  = false;
+  humanTurn = false;
+  renderBoard();
+  document.getElementById('status').textContent = 'AI is going first...';
+  document.getElementById('trace').textContent  = 'AI takes the first move...';
+  setTimeout(doAiMove, 400);
+}
+
+// ─── START ────────────────────────────────────────────────
+renderBoard();
+</script>
+</body>
+</html>
